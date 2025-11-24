@@ -4,6 +4,22 @@ __pycache__/
 *$py.class
 *.so
 .Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
 
 # Virtual Environment
 .venv/
@@ -11,33 +27,60 @@ venv/
 ENV/
 env/
 
+# Environment Variables
+.env
+.env.local
+.env.*.local
+
 # IDEs
-.idea/
 .vscode/
+.idea/
 *.swp
 *.swo
 *~
-
-# OS
 .DS_Store
-Thumbs.db
-
-# FastAPI / Uvicorn
-*.log
-
-# Environment variables
-.env
-.env.local
 
 # Testing
 .pytest_cache/
 .coverage
 htmlcov/
+.tox/
+coverage.xml
+*.cover
 
-# Distribution / packaging
-dist/
-build/
-*.egg-info/
+# Jupyter Notebook
+.ipynb_checkpoints
 
-.claude
-CLAUDE.md
+# Database
+*.db
+*.sqlite3
+
+# Logs
+*.log
+logs/
+
+# ML Models (large files)
+ml_models/*.pt
+ml_models/*.pth
+ml_models/*.onnx
+ml_models/*.task
+ml_models/*.bin
+!ml_models/.gitkeep
+
+# Uploads & Media
+uploads/
+media/
+temp/
+
+# Docker
+docker-compose.override.yml
+
+# Firebase Credentials
+config/firebase-credentials.json
+
+# k6 Results
+tests/load/results/
+
+# OS
+Thumbs.db
+.DS_Store

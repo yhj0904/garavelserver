@@ -1,0 +1,86 @@
+# Backend Core
+fastapi==0.121.3
+uvicorn[standard]==0.38.0
+pydantic==2.12.4
+pydantic-settings==2.6.1
+python-multipart==0.0.18
+
+# Database & ORM
+sqlalchemy[asyncio]==2.0.36
+asyncpg==0.30.0
+alembic==1.14.0
+psycopg2-binary==2.9.10
+pgvector==0.3.6
+
+# Redis & Cache
+redis[hiredis]==5.2.1
+aioredis==2.0.1
+
+# Celery (Async Tasks)
+celery[redis]==5.4.0
+flower==2.0.1
+
+# Authentication & Security
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+bcrypt==4.2.1
+
+# AI/ML - OCR & NLP
+easyocr==1.7.2
+transformers==4.47.1
+torch==2.5.1
+torchvision==0.20.1
+
+# AI/ML - Computer Vision
+opencv-python-headless==4.10.0.84
+mediapipe==0.10.19
+ultralytics==8.3.52
+timm==1.0.12
+
+# AI/ML - Depth Estimation
+midas==0.0.1
+
+# LLM
+openai==1.59.6
+anthropic==0.42.0
+tiktoken==0.8.0
+
+# Vector DB (Optional)
+qdrant-client==1.12.1
+
+# Image Processing & Storage
+Pillow==11.0.0
+boto3==1.35.95
+minio==7.2.11
+
+# HTTP & API
+httpx==0.28.1
+aiohttp==3.11.11
+
+# Slack Integration
+slack-sdk==3.33.5
+
+# FCM (Firebase Cloud Messaging)
+firebase-admin==6.6.0
+
+# Testing
+pytest==8.3.4
+pytest-asyncio==0.25.2
+pytest-cov==6.0.0
+pytest-mock==3.14.0
+httpx==0.28.1
+
+# Code Quality
+black==24.10.0
+flake8==7.1.1
+mypy==1.14.1
+isort==5.13.2
+
+# Monitoring & Logging
+python-json-logger==3.2.1
+sentry-sdk[fastapi]==2.19.2
+
+# Utilities
+python-dotenv==1.0.1
+pydantic-extra-types==2.10.3
+email-validator==2.2.0
