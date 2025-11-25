@@ -4,7 +4,18 @@
       "Bash(cat:*)",
       "Bash(.venv/bin/pip:*)",
       "Bash(source .venv/bin/activate)",
-      "Bash(pip install:*)"
+      "Bash(pip install:*)",
+      "Bash(docker-compose ps:*)",
+      "Bash(uvicorn main:app:*)",
+      "Bash(docker-compose logs:*)",
+      "Bash(curl:*)",
+      "Bash(python3 -m json.tool:*)",
+      "Bash(alembic:*)",
+      "Bash(docker exec:*)",
+      "Bash(docker ps:*)",
+      "Bash(python scripts/seed_test_data.py:*)",
+      "Bash(PYTHONPATH=/Users/yoonhyungjoo/Documents/sniper/garavelserver python:*)",
+      "Bash(python -m json.tool:*)"
     ],
     "deny": [],
     "ask": []

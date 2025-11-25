@@ -147,32 +147,65 @@ isort app/ tests/
 mypy app/
 ```
 
+## 현재 구현 상태
+
+### ✅ 완료된 기능
+1. **인증 시스템** (`/api/v1/auth`)
+   - JWT 기반 회원가입/로그인
+   - 액세스/리프레시 토큰
+   - 사용자 프로필 조회
+
+2. **예약 시스템** (`/api/v1/bookings`)
+   - 예약 CRUD (생성, 조회, 수정, 취소)
+   - 예약 가능 시간 확인
+   - 페이지네이션 및 필터링
+   - 지점/직원별 스케줄 관리
+
+3. **데이터베이스 모델**
+   - User (사용자)
+   - Branch (지점)
+   - Staff (직원)
+   - Booking (예약)
+   - Review, Favorite, Notification, Inventory
+
+### 🚧 개발 중
+- Branch API (지점 조회)
+- 관리자 대시보드
+- 알림 시스템
+
+### 📋 예정
+- AI CAPTCHA
+- 네일 AR
+- 배송량 예측
+- LLM 챗봇
+
 ## API 엔드포인트
 
-### 인증 (Authentication)
+### 인증 (Authentication) - ✅ 구현 완료
 - `POST /api/v1/auth/register` - 회원가입
 - `POST /api/v1/auth/login` - 로그인
 - `POST /api/v1/auth/refresh` - 토큰 갱신
 - `GET /api/v1/auth/me` - 내 정보 조회
 
-### AI CAPTCHA
-- `POST /api/v1/captcha/generate` - CAPTCHA 생성
-- `POST /api/v1/captcha/verify` - CAPTCHA 검증
-
-### 이미지 AI
-- `POST /api/v1/image-ai/nail-ar` - 네일 AR 시뮬레이션
-- `POST /api/v1/image-ai/box-volume` - 박스 부피 계산
-
-### 챗봇
-- `POST /api/v1/chatbot/chat` - 챗봇 대화
-- `GET /api/v1/chatbot/history` - 대화 이력
-
-### 예약 (Booking)
-- `POST /api/v1/bookings/` - 예약 생성
-- `GET /api/v1/bookings/` - 예약 목록
+### 예약 (Booking) - ✅ 구현 완료
+- `POST /api/v1/bookings` - 예약 생성
+- `GET /api/v1/bookings` - 예약 목록 (페이지네이션, 상태 필터)
 - `GET /api/v1/bookings/{id}` - 예약 상세
 - `PATCH /api/v1/bookings/{id}` - 예약 수정
 - `DELETE /api/v1/bookings/{id}` - 예약 취소
+- `GET /api/v1/bookings/availability/check` - 예약 가능 여부 확인
+
+### AI CAPTCHA - 📋 예정
+- `POST /api/v1/captcha/generate` - CAPTCHA 생성
+- `POST /api/v1/captcha/verify` - CAPTCHA 검증
+
+### 이미지 AI - 📋 예정
+- `POST /api/v1/image-ai/nail-ar` - 네일 AR 시뮬레이션
+- `POST /api/v1/image-ai/box-volume` - 박스 부피 계산
+
+### 챗봇 - 📋 예정
+- `POST /api/v1/chatbot/chat` - 챗봇 대화
+- `GET /api/v1/chatbot/history` - 대화 이력
 
 자세한 API 문서는 서버 실행 후 `/docs`에서 확인하세요.
 
