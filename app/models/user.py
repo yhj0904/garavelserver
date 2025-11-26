@@ -257,6 +257,21 @@ class User(Base, UUIDMixin, TimeStampMixin):
         back_populates="user",
         lazy="dynamic"
     )
+    boards = relationship(
+        "Board",
+        back_populates="user",
+        lazy="dynamic"
+    )
+    board_comments = relationship(
+        "BoardComment",
+        back_populates="user",
+        lazy="dynamic"
+    )
+    board_likes = relationship(
+        "BoardLike",
+        back_populates="user",
+        lazy="dynamic"
+    )
 
     def __repr__(self):
         """객체 표현 문자열"""

@@ -84,3 +84,4 @@ tests/load/results/
 # OS
 Thumbs.db
 .DS_Store
+*.md
