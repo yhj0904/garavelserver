@@ -18,6 +18,7 @@ from app.models.booking import (
     Inventory
 )
 from app.models.inquiry import Inquiry, InquiryStatus, InquiryCategory
+from app.models.board import Board, BoardCategory, BoardComment, BoardLike
 
 __all__ = [
     # Base
@@ -44,4 +45,9 @@ __all__ = [
     "Inquiry",
     "InquiryStatus",
     "InquiryCategory",
+    # Board
+    "Board",
+    "BoardCategory",
+    "BoardComment",
+    "BoardLike",
 ]
