@@ -228,6 +228,7 @@ class Booking(Base, UUIDMixin, TimeStampMixin):
     branch = relationship("Branch", back_populates="bookings")
     staff = relationship("Staff", back_populates="bookings")
     review = relationship("Review", back_populates="booking", uselist=False)
+    inquiries = relationship("Inquiry", back_populates="booking", lazy="dynamic")
 
     def __repr__(self):
         return f"<Booking {self.booking_number}>"

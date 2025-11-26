@@ -18,6 +18,7 @@ from fastapi import HTTPException, status
 
 from app.models.staff import Staff
 from app.models.branch import Branch
+from app.models.user import User
 
 
 class StaffService:
@@ -299,3 +300,189 @@ class StaffService:
 
         result = await self.db.execute(query)
         return list(result.scalars().all())
+
+    async def _verify_admin(self, user_id: UUID):
+        """
+        관리자 권한 확인
+
+        Args:
+            user_id: 사용자 ID
+
+        Raises:
+            HTTPException 403: 관리자 권한 없음
+        """
+        user_query = select(User).where(User.id == user_id)
+        user_result = await self.db.execute(user_query)
+        user = user_result.scalar_one_or_none()
+
+        if not user or user.role not in ["branch_manager", "master"]:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="관리자만 직원을 관리할 수 있습니다"
+            )
+
+    async def create_staff(
+        self,
+        admin_user_id: UUID,
+        staff_data: dict
+    ) -> Staff:
+        """
+        직원 생성
+
+        Args:
+            admin_user_id: 관리자 ID
+            staff_data: 직원 생성 데이터
+
+        Returns:
+            Staff: 생성된 직원 객체
+
+        Raises:
+            HTTPException 403: 관리자 권한 없음
+            HTTPException 404: 지점을 찾을 수 없음
+        """
+        # 관리자 권한 확인
+        await self._verify_admin(admin_user_id)
+
+        # 지점 존재 여부 확인
+        branch_query = select(Branch).where(Branch.id == staff_data["branch_id"])
+        branch_result = await self.db.execute(branch_query)
+        branch = branch_result.scalar_one_or_none()
+
+        if not branch:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="지점을 찾을 수 없습니다"
+            )
+
+        # 직원 생성
+        staff = Staff(**staff_data)
+
+        self.db.add(staff)
+        await self.db.commit()
+        await self.db.refresh(staff)
+
+        return staff
+
+    async def update_staff(
+        self,
+        staff_id: UUID,
+        admin_user_id: UUID,
+        update_data: dict
+    ) -> Optional[Staff]:
+        """
+        직원 정보 수정
+
+        Args:
+            staff_id: 직원 ID
+            admin_user_id: 관리자 ID
+            update_data: 수정할 데이터
+
+        Returns:
+            Optional[Staff]: 수정된 직원 객체
+
+        Raises:
+            HTTPException 403: 관리자 권한 없음
+            HTTPException 404: 직원을 찾을 수 없음
+        """
+        # 관리자 권한 확인
+        await self._verify_admin(admin_user_id)
+
+        # 직원 조회
+        staff = await self.get_staff(staff_id)
+
+        if not staff:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="직원을 찾을 수 없습니다"
+            )
+
+        # 수정
+        for field, value in update_data.items():
+            if hasattr(staff, field):
+                setattr(staff, field, value)
+
+        await self.db.commit()
+        await self.db.refresh(staff)
+
+        return staff
+
+    async def delete_staff(
+        self,
+        staff_id: UUID,
+        admin_user_id: UUID
+    ) -> Staff:
+        """
+        직원 삭제 (소프트 삭제)
+
+        Args:
+            staff_id: 직원 ID
+            admin_user_id: 관리자 ID
+
+        Returns:
+            Staff: 삭제된 직원 객체
+
+        Raises:
+            HTTPException 403: 관리자 권한 없음
+            HTTPException 404: 직원을 찾을 수 없음
+        """
+        # 관리자 권한 확인
+        await self._verify_admin(admin_user_id)
+
+        # 직원 조회
+        staff = await self.get_staff(staff_id)
+
+        if not staff:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="직원을 찾을 수 없습니다"
+            )
+
+        # 소프트 삭제
+        staff.is_deleted = True
+        staff.is_active = False
+
+        await self.db.commit()
+        await self.db.refresh(staff)
+
+        return staff
+
+    async def update_staff_schedule(
+        self,
+        staff_id: UUID,
+        admin_user_id: UUID,
+        schedule_data: dict
+    ) -> Staff:
+        """
+        직원 스케줄 수정
+
+        Args:
+            staff_id: 직원 ID
+            admin_user_id: 관리자 ID
+            schedule_data: 스케줄 데이터
+
+        Returns:
+            Staff: 수정된 직원 객체
+
+        Raises:
+            HTTPException 403: 관리자 권한 없음
+            HTTPException 404: 직원을 찾을 수 없음
+        """
+        # 관리자 권한 확인
+        await self._verify_admin(admin_user_id)
+
+        # 직원 조회
+        staff = await self.get_staff(staff_id)
+
+        if not staff:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="직원을 찾을 수 없습니다"
+            )
+
+        # 스케줄 업데이트
+        staff.working_schedule = schedule_data
+
+        await self.db.commit()
+        await self.db.refresh(staff)
+
+        return staff

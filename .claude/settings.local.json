@@ -15,7 +15,8 @@
       "Bash(docker ps:*)",
       "Bash(python scripts/seed_test_data.py:*)",
       "Bash(PYTHONPATH=/Users/yoonhyungjoo/Documents/sniper/garavelserver python:*)",
-      "Bash(python -m json.tool:*)"
+      "Bash(python -m json.tool:*)",
+      "Bash(mkdir:*)"
     ],
     "deny": [],
     "ask": []

@@ -251,6 +251,12 @@ class User(Base, UUIDMixin, TimeStampMixin):
         back_populates="user",
         lazy="dynamic"
     )
+    inquiries = relationship(
+        "Inquiry",
+        foreign_keys="Inquiry.user_id",
+        back_populates="user",
+        lazy="dynamic"
+    )
 
     def __repr__(self):
         """객체 표현 문자열"""

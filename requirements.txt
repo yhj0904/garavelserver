@@ -77,8 +77,10 @@ mypy==1.14.1
 isort==5.13.2
 
 # Monitoring & Logging
+structlog==24.4.0
 python-json-logger==3.2.1
 sentry-sdk[fastapi]==2.19.2
+prometheus-fastapi-instrumentator==7.0.0
 
 # Utilities
 python-dotenv==1.0.1

@@ -59,6 +59,7 @@ class Branch(Base, UUIDMixin, TimeStampMixin):
     staff = relationship("Staff", back_populates="branch", lazy="dynamic")
     bookings = relationship("Booking", back_populates="branch", lazy="dynamic")
     inventory = relationship("Inventory", back_populates="branch", lazy="dynamic")
+    inquiries = relationship("Inquiry", back_populates="branch", lazy="dynamic")
 
     def __repr__(self):
         return f"<Branch {self.name}>"

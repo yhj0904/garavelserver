@@ -17,8 +17,17 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.deps import get_current_user
+from app.models.user import User
 from app.services.staff import StaffService
 from app.schemas.booking import StaffResponse, BranchResponse
+from app.schemas.staff import (
+    StaffCreate,
+    StaffUpdate,
+    StaffScheduleUpdate,
+    StaffResponse as StaffFullResponse,
+    StaffListResponse
+)
 
 router = APIRouter()
 
@@ -362,4 +371,294 @@ async def get_staff_schedule(
     return await service.get_staff_schedule(
         staff_id=staff_id,
         date=date_obj
+    )
+
+
+@router.post(
+    "",
+    response_model=StaffFullResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="직원 등록",
+    description="""
+    새로운 직원을 등록합니다.
+
+    ## 작동 방식
+    1. 관리자 권한 확인
+    2. 지점 존재 여부 확인
+    3. 직원 생성
+
+    ## 필수 정보
+    - 소속 지점 ID
+    - 이름, 연락처
+    - 직급, 경력
+
+    ## 권한
+    - 지점 관리자 (branch_manager)
+    - 마스터 관리자 (master)
+    """
+)
+async def create_staff(
+    staff_data: StaffCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    직원 등록 엔드포인트
+
+    Args:
+        staff_data: 직원 생성 데이터
+        current_user: 현재 로그인한 관리자
+        db: 데이터베이스 세션
+
+    Returns:
+        StaffFullResponse: 생성된 직원 정보
+
+    Raises:
+        HTTPException 403: 관리자 권한 없음
+        HTTPException 404: 지점을 찾을 수 없음
+    """
+    service = StaffService(db)
+    staff = await service.create_staff(
+        admin_user_id=current_user.id,
+        staff_data=staff_data.model_dump()
+    )
+
+    return StaffFullResponse(
+        id=staff.id,
+        branch_id=staff.branch_id,
+        branch_name=None,  # 필요시 조회
+        name=staff.name,
+        nickname=staff.nickname,
+        phone=staff.phone,
+        email=staff.email,
+        position=staff.position,
+        experience_years=staff.experience_years,
+        specialties=staff.specialties or [],
+        bio=staff.bio,
+        profile_image=staff.profile_image,
+        rating=staff.rating,
+        working_schedule=staff.working_schedule or {},
+        is_active=staff.is_active,
+        created_at=staff.created_at,
+        updated_at=staff.updated_at
+    )
+
+
+@router.patch(
+    "/{staff_id}",
+    response_model=StaffFullResponse,
+    summary="직원 정보 수정",
+    description="""
+    직원 정보를 수정합니다.
+
+    ## 수정 가능 항목
+    - 이름, 닉네임, 연락처, 이메일
+    - 직급, 경력
+    - 전문 분야, 소개
+    - 프로필 이미지
+    - 활성 상태
+
+    ## 주의사항
+    - 스케줄 수정은 별도 엔드포인트 사용 (PATCH /{id}/schedule)
+
+    ## 권한
+    - 지점 관리자 (branch_manager)
+    - 마스터 관리자 (master)
+    """
+)
+async def update_staff(
+    staff_id: UUID,
+    update_data: StaffUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    직원 정보 수정 엔드포인트
+
+    Args:
+        staff_id: 직원 ID
+        update_data: 수정할 데이터
+        current_user: 현재 로그인한 관리자
+        db: 데이터베이스 세션
+
+    Returns:
+        StaffFullResponse: 수정된 직원 정보
+
+    Raises:
+        HTTPException 403: 관리자 권한 없음
+        HTTPException 404: 직원을 찾을 수 없음
+    """
+    service = StaffService(db)
+    staff = await service.update_staff(
+        staff_id=staff_id,
+        admin_user_id=current_user.id,
+        update_data=update_data.model_dump(exclude_unset=True)
+    )
+
+    if not staff:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="직원을 찾을 수 없습니다"
+        )
+
+    return StaffFullResponse(
+        id=staff.id,
+        branch_id=staff.branch_id,
+        branch_name=None,
+        name=staff.name,
+        nickname=staff.nickname,
+        phone=staff.phone,
+        email=staff.email,
+        position=staff.position,
+        experience_years=staff.experience_years,
+        specialties=staff.specialties or [],
+        bio=staff.bio,
+        profile_image=staff.profile_image,
+        rating=staff.rating,
+        working_schedule=staff.working_schedule or {},
+        is_active=staff.is_active,
+        created_at=staff.created_at,
+        updated_at=staff.updated_at
+    )
+
+
+@router.delete(
+    "/{staff_id}",
+    response_model=StaffFullResponse,
+    summary="직원 삭제",
+    description="""
+    직원을 삭제합니다.
+
+    ## 작동 방식
+    - 소프트 삭제 (is_deleted = True, is_active = False)
+    - 실제 데이터는 유지됨
+    - 목록 조회에서 제외됨
+
+    ## 권한
+    - 지점 관리자 (branch_manager)
+    - 마스터 관리자 (master)
+    """
+)
+async def delete_staff(
+    staff_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    직원 삭제 엔드포인트
+
+    Args:
+        staff_id: 직원 ID
+        current_user: 현재 로그인한 관리자
+        db: 데이터베이스 세션
+
+    Returns:
+        StaffFullResponse: 삭제된 직원 정보
+
+    Raises:
+        HTTPException 403: 관리자 권한 없음
+        HTTPException 404: 직원을 찾을 수 없음
+    """
+    service = StaffService(db)
+    staff = await service.delete_staff(
+        staff_id=staff_id,
+        admin_user_id=current_user.id
+    )
+
+    return StaffFullResponse(
+        id=staff.id,
+        branch_id=staff.branch_id,
+        branch_name=None,
+        name=staff.name,
+        nickname=staff.nickname,
+        phone=staff.phone,
+        email=staff.email,
+        position=staff.position,
+        experience_years=staff.experience_years,
+        specialties=staff.specialties or [],
+        bio=staff.bio,
+        profile_image=staff.profile_image,
+        rating=staff.rating,
+        working_schedule=staff.working_schedule or {},
+        is_active=staff.is_active,
+        created_at=staff.created_at,
+        updated_at=staff.updated_at
+    )
+
+
+@router.patch(
+    "/{staff_id}/schedule",
+    response_model=StaffFullResponse,
+    summary="직원 스케줄 수정",
+    description="""
+    직원의 근무 스케줄을 수정합니다.
+
+    ## 스케줄 형식
+    - 요일별 근무 시간 설정
+    - is_working: 근무 여부
+    - start/end: 근무 시작/종료 시간 (HH:MM)
+
+    ## 예시
+    ```json
+    {
+        "working_schedule": {
+            "monday": {"start": "10:00", "end": "19:00", "is_working": true},
+            "tuesday": {"start": "10:00", "end": "19:00", "is_working": true},
+            "wednesday": {"is_working": false}
+        }
+    }
+    ```
+
+    ## 권한
+    - 지점 관리자 (branch_manager)
+    - 마스터 관리자 (master)
+    """
+)
+async def update_staff_schedule(
+    staff_id: UUID,
+    schedule_data: StaffScheduleUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    직원 스케줄 수정 엔드포인트
+
+    Args:
+        staff_id: 직원 ID
+        schedule_data: 스케줄 데이터
+        current_user: 현재 로그인한 관리자
+        db: 데이터베이스 세션
+
+    Returns:
+        StaffFullResponse: 수정된 직원 정보
+
+    Raises:
+        HTTPException 403: 관리자 권한 없음
+        HTTPException 404: 직원을 찾을 수 없음
+    """
+    service = StaffService(db)
+    staff = await service.update_staff_schedule(
+        staff_id=staff_id,
+        admin_user_id=current_user.id,
+        schedule_data=schedule_data.working_schedule
+    )
+
+    return StaffFullResponse(
+        id=staff.id,
+        branch_id=staff.branch_id,
+        branch_name=None,
+        name=staff.name,
+        nickname=staff.nickname,
+        phone=staff.phone,
+        email=staff.email,
+        position=staff.position,
+        experience_years=staff.experience_years,
+        specialties=staff.specialties or [],
+        bio=staff.bio,
+        profile_image=staff.profile_image,
+        rating=staff.rating,
+        working_schedule=staff.working_schedule or {},
+        is_active=staff.is_active,
+        created_at=staff.created_at,
+        updated_at=staff.updated_at
     )

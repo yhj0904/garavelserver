@@ -21,13 +21,11 @@ import logging
 from app.core.config import settings
 from app.core.database import engine, Base
 from app.core.redis import redis_manager
+from app.core.logging import configure_logging, get_logger
 
-# 로깅 설정
-logging.basicConfig(
-    level=logging.INFO if settings.DEBUG else logging.WARNING,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-)
-logger = logging.getLogger(__name__)
+# 구조화된 로깅 설정
+configure_logging()
+logger = get_logger(__name__)
 
 
 @asynccontextmanager
@@ -62,7 +60,7 @@ async def lifespan(app: FastAPI):
             # 모든 모델을 import하여 테이블이 등록되도록 함
             from app.models import (
                 User, Branch, Staff, Booking,
-                Review, Favorite, Notification, Inventory
+                Review, Favorite, Notification, Inventory, Inquiry
             )
             await conn.run_sync(Base.metadata.create_all)
             logger.info("Database tables created/verified")
@@ -146,8 +144,36 @@ app = FastAPI(
             "description": "직원 관리"
         },
         {
+            "name": "reviews",
+            "description": "리뷰 및 평점 관리"
+        },
+        {
+            "name": "favorites",
+            "description": "즐겨찾기 관리 (지점, 직원, 서비스)"
+        },
+        {
+            "name": "notifications",
+            "description": "알림 관리 (푸시, SMS, 이메일)"
+        },
+        {
+            "name": "inventory",
+            "description": "재고 관리 (네일 폴리쉬, 장비, 차량 등)"
+        },
+        {
+            "name": "admin",
+            "description": "관리자 전용 기능 (예약 승인/거절, 통계, 달력)"
+        },
+        {
+            "name": "inquiries",
+            "description": "고객 문의 관리 (QnA, 1:1 문의)"
+        },
+        {
+            "name": "captcha",
+            "description": "AI CAPTCHA (OCR, 이미지 세그멘테이션, NLP)"
+        },
+        {
             "name": "ai",
-            "description": "AI 서비스 (CAPTCHA, 이미지 분석 등)"
+            "description": "AI 서비스 (네일 AR, 배송량 예측 등)"
         },
         {
             "name": "chat",
@@ -171,6 +197,11 @@ if settings.is_production:
         TrustedHostMiddleware,
         allowed_hosts=["*.garavel.com", "garavel.com"]
     )
+
+# Add Logging middleware (Request ID tracking)
+from app.middleware import RequestLoggingMiddleware, UserContextMiddleware
+app.add_middleware(RequestLoggingMiddleware)
+app.add_middleware(UserContextMiddleware)
 
 
 # Root endpoint
@@ -271,7 +302,7 @@ async def health_check():
 
 
 # Include API routers
-from app.api.v1 import auth, booking, branch, staff, captcha
+from app.api.v1 import auth, booking, branch, staff, captcha, review, favorite, notification, inventory, admin_booking, inquiry
 
 # 인증 라우터 등록
 app.include_router(
@@ -306,6 +337,48 @@ app.include_router(
     captcha.router,
     prefix=f"{settings.API_V1_STR}/captcha",
     tags=["captcha"]
+)
+
+# 리뷰 라우터 등록
+app.include_router(
+    review.router,
+    prefix=f"{settings.API_V1_STR}/reviews",
+    tags=["reviews"]
+)
+
+# 즐겨찾기 라우터 등록
+app.include_router(
+    favorite.router,
+    prefix=f"{settings.API_V1_STR}/favorites",
+    tags=["favorites"]
+)
+
+# 알림 라우터 등록
+app.include_router(
+    notification.router,
+    prefix=f"{settings.API_V1_STR}/notifications",
+    tags=["notifications"]
+)
+
+# 재고 라우터 등록
+app.include_router(
+    inventory.router,
+    prefix=f"{settings.API_V1_STR}/inventory",
+    tags=["inventory"]
+)
+
+# 관리자 예약 관리 라우터 등록
+app.include_router(
+    admin_booking.router,
+    prefix=f"{settings.API_V1_STR}/admin/bookings",
+    tags=["admin"]
+)
+
+# 문의 라우터 등록
+app.include_router(
+    inquiry.router,
+    prefix=f"{settings.API_V1_STR}/inquiries",
+    tags=["inquiries"]
 )
 
 

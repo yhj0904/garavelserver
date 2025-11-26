@@ -16,15 +16,19 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.deps import get_current_user
+from app.models.user import User
 from app.services.branch import BranchService
-from app.schemas.booking import BranchResponse, StaffResponse
+from app.schemas.booking import BranchResponse as BookingBranchResponse, StaffResponse
+from app.schemas.branch import (
+    BranchCreate,
+    BranchUpdate,
+    BranchBusinessHoursUpdate,
+    BranchResponse,
+    BranchListResponse
+)
 
 router = APIRouter()
-
-
-class BranchListResponse(BranchResponse):
-    """지점 목록 응답 (페이지네이션 정보 포함)"""
-    pass
 
 
 @router.get(
@@ -335,4 +339,266 @@ async def get_branch_business_hours(
     return await service.get_branch_business_hours(
         branch_id=branch_id,
         day_of_week=day
+    )
+
+
+@router.post(
+    "",
+    response_model=BranchResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="지점 생성",
+    description="""
+    새로운 지점을 생성합니다.
+
+    ## 기능
+    - 지점 코드 중복 검사
+    - 위치 정보 (위도/경도) 저장
+    - 영업시간 설정
+    - 시설 정보 등록
+
+    ## 권한
+    - 마스터 관리자만 가능 (master)
+    """
+)
+async def create_branch(
+    branch_data: BranchCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    지점 생성 엔드포인트
+
+    Args:
+        branch_data: 지점 생성 데이터
+        current_user: 현재 인증된 사용자
+        db: 데이터베이스 세션
+
+    Returns:
+        BranchResponse: 생성된 지점 정보
+
+    Raises:
+        HTTPException 403: 마스터 관리자 권한 없음
+        HTTPException 400: 지점 코드 중복
+    """
+    service = BranchService(db)
+    branch = await service.create_branch(
+        admin_user_id=current_user.id,
+        branch_data=branch_data.model_dump()
+    )
+
+    return BranchResponse(
+        id=branch.id,
+        code=branch.code,
+        name=branch.name,
+        description=branch.description,
+        address=branch.address,
+        phone=branch.phone,
+        email=branch.email,
+        latitude=branch.latitude,
+        longitude=branch.longitude,
+        business_hours=branch.business_hours or {},
+        facilities=branch.facilities or [],
+        capacity=branch.capacity or {},
+        main_image=branch.main_image,
+        images=branch.images or [],
+        rating=branch.rating or 0.0,
+        is_active=branch.is_active,
+        created_at=branch.created_at,
+        updated_at=branch.updated_at
+    )
+
+
+@router.patch(
+    "/{branch_id}",
+    response_model=BranchResponse,
+    summary="지점 정보 수정",
+    description="""
+    지점 정보를 수정합니다.
+
+    ## 기능
+    - 기본 정보 수정 (이름, 주소, 연락처 등)
+    - 위치 정보 수정
+    - 시설 정보 수정
+    - 활성 상태 변경
+
+    ## 권한
+    - 마스터 관리자 또는 해당 지점 관리자 (master, branch_manager)
+    """
+)
+async def update_branch(
+    branch_id: UUID,
+    branch_data: BranchUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    지점 정보 수정 엔드포인트
+
+    Args:
+        branch_id: 지점 ID
+        branch_data: 수정할 데이터
+        current_user: 현재 인증된 사용자
+        db: 데이터베이스 세션
+
+    Returns:
+        BranchResponse: 수정된 지점 정보
+
+    Raises:
+        HTTPException 403: 권한 없음
+        HTTPException 404: 지점을 찾을 수 없음
+    """
+    service = BranchService(db)
+
+    # 수정할 데이터만 dict로 변환
+    update_data = branch_data.model_dump(exclude_unset=True)
+
+    branch = await service.update_branch(
+        branch_id=branch_id,
+        admin_user_id=current_user.id,
+        update_data=update_data
+    )
+
+    return BranchResponse(
+        id=branch.id,
+        code=branch.code,
+        name=branch.name,
+        description=branch.description,
+        address=branch.address,
+        phone=branch.phone,
+        email=branch.email,
+        latitude=branch.latitude,
+        longitude=branch.longitude,
+        business_hours=branch.business_hours or {},
+        facilities=branch.facilities or [],
+        capacity=branch.capacity or {},
+        main_image=branch.main_image,
+        images=branch.images or [],
+        rating=branch.rating or 0.0,
+        is_active=branch.is_active,
+        created_at=branch.created_at,
+        updated_at=branch.updated_at
+    )
+
+
+@router.delete(
+    "/{branch_id}",
+    response_model=dict,
+    summary="지점 삭제",
+    description="""
+    지점을 삭제합니다 (소프트 삭제).
+
+    ## 기능
+    - 소프트 삭제 (is_deleted=True, is_active=False)
+    - 물리적 삭제가 아닌 논리적 삭제
+    - 삭제된 지점은 조회되지 않음
+
+    ## 권한
+    - 마스터 관리자만 가능 (master)
+    """
+)
+async def delete_branch(
+    branch_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    지점 삭제 엔드포인트
+
+    Args:
+        branch_id: 삭제할 지점 ID
+        current_user: 현재 인증된 사용자
+        db: 데이터베이스 세션
+
+    Returns:
+        dict: 삭제 성공 메시지
+
+    Raises:
+        HTTPException 403: 마스터 관리자 권한 없음
+        HTTPException 404: 지점을 찾을 수 없음
+    """
+    service = BranchService(db)
+    await service.delete_branch(
+        branch_id=branch_id,
+        admin_user_id=current_user.id
+    )
+
+    return {
+        "message": "지점이 삭제되었습니다",
+        "branch_id": str(branch_id)
+    }
+
+
+@router.patch(
+    "/{branch_id}/business-hours",
+    response_model=BranchResponse,
+    summary="지점 영업시간 수정",
+    description="""
+    지점의 영업시간을 수정합니다.
+
+    ## 기능
+    - 요일별 영업시간 설정
+    - 휴무일 설정 (is_open: false)
+    - 전체 영업시간 일괄 변경
+
+    ## 권한
+    - 마스터 관리자 또는 해당 지점 관리자 (master, branch_manager)
+    """
+)
+async def update_branch_business_hours(
+    branch_id: UUID,
+    hours_data: BranchBusinessHoursUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    지점 영업시간 수정 엔드포인트
+
+    Args:
+        branch_id: 지점 ID
+        hours_data: 영업시간 데이터
+        current_user: 현재 인증된 사용자
+        db: 데이터베이스 세션
+
+    Returns:
+        BranchResponse: 수정된 지점 정보
+
+    Raises:
+        HTTPException 403: 권한 없음
+        HTTPException 404: 지점을 찾을 수 없음
+
+    Example Request:
+        {
+            "business_hours": {
+                "monday": {"open": "10:00", "close": "20:00", "is_open": true},
+                "tuesday": {"open": "10:00", "close": "20:00", "is_open": true},
+                "wednesday": {"is_open": false}
+            }
+        }
+    """
+    service = BranchService(db)
+    branch = await service.update_business_hours(
+        branch_id=branch_id,
+        admin_user_id=current_user.id,
+        hours_data=hours_data.business_hours
+    )
+
+    return BranchResponse(
+        id=branch.id,
+        code=branch.code,
+        name=branch.name,
+        description=branch.description,
+        address=branch.address,
+        phone=branch.phone,
+        email=branch.email,
+        latitude=branch.latitude,
+        longitude=branch.longitude,
+        business_hours=branch.business_hours or {},
+        facilities=branch.facilities or [],
+        capacity=branch.capacity or {},
+        main_image=branch.main_image,
+        images=branch.images or [],
+        rating=branch.rating or 0.0,
+        is_active=branch.is_active,
+        created_at=branch.created_at,
+        updated_at=branch.updated_at
     )

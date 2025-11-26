@@ -18,6 +18,7 @@ from fastapi import HTTPException, status
 
 from app.models.branch import Branch
 from app.models.staff import Staff
+from app.models.user import User
 
 
 class BranchService:
@@ -261,3 +262,206 @@ class BranchService:
             "branch_name": branch.name,
             "business_hours": business_hours
         }
+
+    async def _verify_master_admin(self, user_id: UUID):
+        """
+        마스터 관리자 권한 확인 (지점 관리는 마스터만 가능)
+
+        Args:
+            user_id: 사용자 ID
+
+        Raises:
+            HTTPException 403: 마스터 관리자 권한 없음
+        """
+        user_query = select(User).where(User.id == user_id)
+        user_result = await self.db.execute(user_query)
+        user = user_result.scalar_one_or_none()
+
+        if not user or user.role != "master":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="마스터 관리자만 지점을 관리할 수 있습니다"
+            )
+
+    async def create_branch(
+        self,
+        admin_user_id: UUID,
+        branch_data: dict
+    ) -> Branch:
+        """
+        지점 생성
+
+        Args:
+            admin_user_id: 마스터 관리자 ID
+            branch_data: 지점 생성 데이터
+
+        Returns:
+            Branch: 생성된 지점 객체
+
+        Raises:
+            HTTPException 403: 마스터 관리자 권한 없음
+            HTTPException 400: 지점 코드 중복
+        """
+        # 마스터 관리자 권한 확인
+        await self._verify_master_admin(admin_user_id)
+
+        # 지점 코드 중복 확인
+        if "code" in branch_data:
+            existing_query = select(Branch).where(Branch.code == branch_data["code"])
+            existing_result = await self.db.execute(existing_query)
+            existing_branch = existing_result.scalar_one_or_none()
+
+            if existing_branch:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"지점 코드 '{branch_data['code']}'가 이미 존재합니다"
+                )
+
+        # 지점 생성
+        branch = Branch(**branch_data)
+
+        self.db.add(branch)
+        await self.db.commit()
+        await self.db.refresh(branch)
+
+        return branch
+
+    async def update_branch(
+        self,
+        branch_id: UUID,
+        admin_user_id: UUID,
+        update_data: dict
+    ) -> Optional[Branch]:
+        """
+        지점 정보 수정
+
+        Args:
+            branch_id: 지점 ID
+            admin_user_id: 관리자 ID (마스터 또는 해당 지점 관리자)
+            update_data: 수정할 데이터
+
+        Returns:
+            Optional[Branch]: 수정된 지점 객체
+
+        Raises:
+            HTTPException 403: 권한 없음
+            HTTPException 404: 지점을 찾을 수 없음
+        """
+        # 사용자 조회
+        user_query = select(User).where(User.id == admin_user_id)
+        user_result = await self.db.execute(user_query)
+        user = user_result.scalar_one_or_none()
+
+        if not user or user.role not in ["branch_manager", "master"]:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="관리자만 지점 정보를 수정할 수 있습니다"
+            )
+
+        # 지점 조회
+        branch = await self.get_branch(branch_id)
+
+        if not branch:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="지점을 찾을 수 없습니다"
+            )
+
+        # 수정
+        for field, value in update_data.items():
+            if hasattr(branch, field):
+                setattr(branch, field, value)
+
+        await self.db.commit()
+        await self.db.refresh(branch)
+
+        return branch
+
+    async def delete_branch(
+        self,
+        branch_id: UUID,
+        admin_user_id: UUID
+    ) -> Branch:
+        """
+        지점 삭제 (소프트 삭제)
+
+        Args:
+            branch_id: 지점 ID
+            admin_user_id: 마스터 관리자 ID
+
+        Returns:
+            Branch: 삭제된 지점 객체
+
+        Raises:
+            HTTPException 403: 마스터 관리자 권한 없음
+            HTTPException 404: 지점을 찾을 수 없음
+        """
+        # 마스터 관리자 권한 확인
+        await self._verify_master_admin(admin_user_id)
+
+        # 지점 조회
+        branch = await self.get_branch(branch_id)
+
+        if not branch:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="지점을 찾을 수 없습니다"
+            )
+
+        # 소프트 삭제
+        branch.is_deleted = True
+        branch.is_active = False
+
+        await self.db.commit()
+        await self.db.refresh(branch)
+
+        return branch
+
+    async def update_business_hours(
+        self,
+        branch_id: UUID,
+        admin_user_id: UUID,
+        hours_data: dict
+    ) -> Branch:
+        """
+        지점 영업시간 수정
+
+        Args:
+            branch_id: 지점 ID
+            admin_user_id: 관리자 ID
+            hours_data: 영업시간 데이터
+
+        Returns:
+            Branch: 수정된 지점 객체
+
+        Raises:
+            HTTPException 403: 권한 없음
+            HTTPException 404: 지점을 찾을 수 없음
+        """
+        # 권한 확인
+        user_query = select(User).where(User.id == admin_user_id)
+        user_result = await self.db.execute(user_query)
+        user = user_result.scalar_one_or_none()
+
+        if not user or user.role not in ["branch_manager", "master"]:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="관리자만 영업시간을 수정할 수 있습니다"
+            )
+
+        # 지점 조회
+        branch = await self.get_branch(branch_id)
+
+        if not branch:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="지점을 찾을 수 없습니다"
+            )
+
+        # 영업시간 업데이트
+        branch.business_hours = hours_data
+
+        await self.db.commit()
+        await self.db.refresh(branch)
+
+        return branch

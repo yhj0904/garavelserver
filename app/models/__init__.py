@@ -17,6 +17,7 @@ from app.models.booking import (
     Notification,
     Inventory
 )
+from app.models.inquiry import Inquiry, InquiryStatus, InquiryCategory
 
 __all__ = [
     # Base
@@ -39,4 +40,8 @@ __all__ = [
     "Favorite",
     "Notification",
     "Inventory",
+    # Inquiry
+    "Inquiry",
+    "InquiryStatus",
+    "InquiryCategory",
 ]

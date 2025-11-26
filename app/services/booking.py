@@ -9,8 +9,8 @@ Features:
     - 예약 충돌 검사
     - 예약 통계
 """
-from datetime import datetime, timedelta
-from typing import List, Optional
+from datetime import datetime, timedelta, date
+from typing import List, Optional, Tuple
 from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func
@@ -434,3 +434,491 @@ class BookingService:
             return base_price + extra_charge
 
         return base_price
+
+    # ==================== Admin Booking Management Methods ====================
+
+    async def _verify_admin(self, user_id: UUID, branch_id: Optional[UUID] = None):
+        """
+        관리자 권한 확인
+
+        Args:
+            user_id: 사용자 ID
+            branch_id: 지점 ID (지점 관리자인 경우 해당 지점만 관리 가능)
+
+        Raises:
+            HTTPException 403: 관리자 권한 없음
+        """
+        from app.models.user import User
+
+        user_query = select(User).where(User.id == user_id)
+        user_result = await self.db.execute(user_query)
+        user = user_result.scalar_one_or_none()
+
+        if not user or user.role not in ["branch_manager", "master"]:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="관리자만 예약을 관리할 수 있습니다"
+            )
+
+        # 지점 관리자인 경우 자신의 지점만 관리 가능
+        if user.role == "branch_manager" and branch_id and user.branch_id != branch_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="다른 지점의 예약은 관리할 수 없습니다"
+            )
+
+    async def approve_booking(
+        self,
+        booking_id: UUID,
+        admin_user_id: UUID,
+        notes: Optional[str] = None,
+        send_notification: bool = True
+    ) -> Booking:
+        """
+        예약 승인
+
+        PENDING 상태의 예약을 CONFIRMED로 변경합니다.
+
+        Args:
+            booking_id: 예약 ID
+            admin_user_id: 관리자 ID
+            notes: 승인 메모
+            send_notification: 알림 발송 여부
+
+        Returns:
+            Booking: 승인된 예약
+
+        Raises:
+            HTTPException 403: 권한 없음
+            HTTPException 404: 예약을 찾을 수 없음
+            HTTPException 400: 승인 불가능한 상태
+        """
+        # 예약 조회
+        booking = await self.get_booking(booking_id)
+        if not booking:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="예약을 찾을 수 없습니다"
+            )
+
+        # 권한 확인
+        await self._verify_admin(admin_user_id, booking.branch_id)
+
+        # 상태 확인
+        if booking.status != BookingStatus.PENDING:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"PENDING 상태의 예약만 승인할 수 있습니다 (현재 상태: {booking.status})"
+            )
+
+        # 승인 처리
+        booking.status = BookingStatus.CONFIRMED
+        if notes:
+            admin_notes = booking.admin_notes or {}
+            admin_notes["approval"] = {
+                "notes": notes,
+                "approved_by": str(admin_user_id),
+                "approved_at": datetime.utcnow().isoformat()
+            }
+            booking.admin_notes = admin_notes
+
+        await self.db.commit()
+        await self.db.refresh(booking)
+
+        # TODO: 알림 발송 (Celery task)
+        # if send_notification:
+        #     await send_booking_approved_notification(booking)
+
+        return booking
+
+    async def reject_booking(
+        self,
+        booking_id: UUID,
+        admin_user_id: UUID,
+        reason: str,
+        send_notification: bool = True
+    ) -> Booking:
+        """
+        예약 거절
+
+        PENDING 상태의 예약을 CANCELLED로 변경하고 거절 사유를 기록합니다.
+
+        Args:
+            booking_id: 예약 ID
+            admin_user_id: 관리자 ID
+            reason: 거절 사유
+            send_notification: 알림 발송 여부
+
+        Returns:
+            Booking: 거절된 예약
+
+        Raises:
+            HTTPException 403: 권한 없음
+            HTTPException 404: 예약을 찾을 수 없음
+            HTTPException 400: 거절 불가능한 상태
+        """
+        # 예약 조회
+        booking = await self.get_booking(booking_id)
+        if not booking:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="예약을 찾을 수 없습니다"
+            )
+
+        # 권한 확인
+        await self._verify_admin(admin_user_id, booking.branch_id)
+
+        # 상태 확인
+        if booking.status != BookingStatus.PENDING:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"PENDING 상태의 예약만 거절할 수 있습니다 (현재 상태: {booking.status})"
+            )
+
+        # 거절 처리
+        booking.status = BookingStatus.CANCELLED
+        booking.cancellation_reason = f"관리자 거절: {reason}"
+        booking.cancelled_at = datetime.utcnow()
+
+        admin_notes = booking.admin_notes or {}
+        admin_notes["rejection"] = {
+            "reason": reason,
+            "rejected_by": str(admin_user_id),
+            "rejected_at": datetime.utcnow().isoformat()
+        }
+        booking.admin_notes = admin_notes
+
+        await self.db.commit()
+        await self.db.refresh(booking)
+
+        # TODO: 알림 발송 및 환불 처리 (Celery task)
+        # if send_notification:
+        #     await send_booking_rejected_notification(booking, reason)
+
+        return booking
+
+    async def update_booking_status(
+        self,
+        booking_id: UUID,
+        admin_user_id: UUID,
+        new_status: BookingStatus,
+        notes: Optional[str] = None
+    ) -> Booking:
+        """
+        예약 상태 변경
+
+        관리자가 예약의 상태를 변경합니다.
+
+        Args:
+            booking_id: 예약 ID
+            admin_user_id: 관리자 ID
+            new_status: 변경할 상태
+            notes: 상태 변경 메모
+
+        Returns:
+            Booking: 상태가 변경된 예약
+
+        Raises:
+            HTTPException 403: 권한 없음
+            HTTPException 404: 예약을 찾을 수 없음
+        """
+        # 예약 조회
+        booking = await self.get_booking(booking_id)
+        if not booking:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="예약을 찾을 수 없습니다"
+            )
+
+        # 권한 확인
+        await self._verify_admin(admin_user_id, booking.branch_id)
+
+        # 상태 변경
+        old_status = booking.status
+        booking.status = new_status
+
+        # 완료 처리 시 완료 시각 기록
+        if new_status == BookingStatus.COMPLETED:
+            booking.completed_at = datetime.utcnow()
+
+        # 취소 처리 시 취소 시각 기록
+        if new_status == BookingStatus.CANCELLED:
+            booking.cancelled_at = datetime.utcnow()
+            if not booking.cancellation_reason:
+                booking.cancellation_reason = "관리자에 의한 취소"
+
+        # 관리자 메모 기록
+        if notes:
+            admin_notes = booking.admin_notes or {}
+            admin_notes[f"status_change_{datetime.utcnow().timestamp()}"] = {
+                "old_status": old_status.value,
+                "new_status": new_status.value,
+                "notes": notes,
+                "changed_by": str(admin_user_id),
+                "changed_at": datetime.utcnow().isoformat()
+            }
+            booking.admin_notes = admin_notes
+
+        await self.db.commit()
+        await self.db.refresh(booking)
+
+        return booking
+
+    async def get_admin_bookings(
+        self,
+        admin_user_id: UUID,
+        skip: int = 0,
+        limit: int = 20,
+        branch_id: Optional[UUID] = None,
+        staff_id: Optional[UUID] = None,
+        status: Optional[BookingStatus] = None,
+        payment_status: Optional[PaymentStatus] = None,
+        start_date: Optional[date] = None,
+        end_date: Optional[date] = None,
+        search: Optional[str] = None
+    ) -> Tuple[List[Booking], int]:
+        """
+        관리자용 예약 목록 조회
+
+        다양한 필터를 적용하여 예약 목록을 조회합니다.
+
+        Args:
+            admin_user_id: 관리자 ID
+            skip: 건너뛸 개수
+            limit: 조회할 개수
+            branch_id: 지점 ID 필터
+            staff_id: 직원 ID 필터
+            status: 예약 상태 필터
+            payment_status: 결제 상태 필터
+            start_date: 시작 날짜 필터
+            end_date: 종료 날짜 필터
+            search: 검색어 (예약번호, 고객명, 전화번호)
+
+        Returns:
+            Tuple[List[Booking], int]: (예약 목록, 전체 개수)
+
+        Raises:
+            HTTPException 403: 권한 없음
+        """
+        from app.models.user import User
+
+        # 권한 확인
+        await self._verify_admin(admin_user_id, branch_id)
+
+        # 지점 관리자인 경우 자신의 지점만 조회
+        user_query = select(User).where(User.id == admin_user_id)
+        user_result = await self.db.execute(user_query)
+        user = user_result.scalar_one_or_none()
+
+        # Base query
+        query = select(Booking).where(Booking.is_deleted == False)
+
+        # 지점 관리자는 자신의 지점만
+        if user.role == "branch_manager":
+            query = query.where(Booking.branch_id == user.branch_id)
+        elif branch_id:
+            query = query.where(Booking.branch_id == branch_id)
+
+        # 필터 적용
+        if staff_id:
+            query = query.where(Booking.staff_id == staff_id)
+
+        if status:
+            query = query.where(Booking.status == status)
+
+        if payment_status:
+            query = query.where(Booking.payment_status == payment_status)
+
+        if start_date:
+            query = query.where(Booking.scheduled_at >= datetime.combine(start_date, datetime.min.time()))
+
+        if end_date:
+            query = query.where(Booking.scheduled_at <= datetime.combine(end_date, datetime.max.time()))
+
+        if search:
+            search_pattern = f"%{search}%"
+            query = query.join(Booking.user).where(
+                or_(
+                    Booking.booking_number.ilike(search_pattern),
+                    User.name.ilike(search_pattern),
+                    User.phone.ilike(search_pattern)
+                )
+            )
+
+        # Count query
+        count_query = select(func.count()).select_from(query.subquery())
+        total_result = await self.db.execute(count_query)
+        total = total_result.scalar()
+
+        # Execute query with pagination
+        query = query.order_by(Booking.scheduled_at.desc()).offset(skip).limit(limit)
+        query = query.options(
+            joinedload(Booking.user),
+            joinedload(Booking.branch),
+            joinedload(Booking.staff)
+        )
+
+        result = await self.db.execute(query)
+        bookings = result.unique().scalars().all()
+
+        return list(bookings), total
+
+    async def get_calendar_bookings(
+        self,
+        admin_user_id: UUID,
+        start_date: date,
+        end_date: date,
+        branch_id: Optional[UUID] = None,
+        staff_id: Optional[UUID] = None
+    ) -> List[Booking]:
+        """
+        달력 뷰용 예약 목록 조회
+
+        특정 기간의 예약을 조회하여 달력에 표시합니다.
+
+        Args:
+            admin_user_id: 관리자 ID
+            start_date: 시작 날짜
+            end_date: 종료 날짜
+            branch_id: 지점 ID 필터
+            staff_id: 직원 ID 필터
+
+        Returns:
+            List[Booking]: 예약 목록
+
+        Raises:
+            HTTPException 403: 권한 없음
+        """
+        from app.models.user import User
+
+        # 권한 확인
+        await self._verify_admin(admin_user_id, branch_id)
+
+        # 지점 관리자인 경우 자신의 지점만 조회
+        user_query = select(User).where(User.id == admin_user_id)
+        user_result = await self.db.execute(user_query)
+        user = user_result.scalar_one_or_none()
+
+        # Query
+        query = select(Booking).where(
+            and_(
+                Booking.is_deleted == False,
+                Booking.scheduled_at >= datetime.combine(start_date, datetime.min.time()),
+                Booking.scheduled_at <= datetime.combine(end_date, datetime.max.time())
+            )
+        )
+
+        # 지점 관리자는 자신의 지점만
+        if user.role == "branch_manager":
+            query = query.where(Booking.branch_id == user.branch_id)
+        elif branch_id:
+            query = query.where(Booking.branch_id == branch_id)
+
+        if staff_id:
+            query = query.where(Booking.staff_id == staff_id)
+
+        query = query.options(
+            joinedload(Booking.user),
+            joinedload(Booking.branch),
+            joinedload(Booking.staff)
+        ).order_by(Booking.scheduled_at)
+
+        result = await self.db.execute(query)
+        bookings = result.unique().scalars().all()
+
+        return list(bookings)
+
+    async def get_booking_stats(
+        self,
+        admin_user_id: UUID,
+        start_date: date,
+        end_date: date,
+        branch_id: Optional[UUID] = None
+    ) -> dict:
+        """
+        예약 통계 조회
+
+        특정 기간의 예약 통계를 계산합니다.
+
+        Args:
+            admin_user_id: 관리자 ID
+            start_date: 시작 날짜
+            end_date: 종료 날짜
+            branch_id: 지점 ID 필터
+
+        Returns:
+            dict: 예약 통계 데이터
+
+        Raises:
+            HTTPException 403: 권한 없음
+        """
+        from app.models.user import User
+
+        # 권한 확인
+        await self._verify_admin(admin_user_id, branch_id)
+
+        # 지점 관리자인 경우 자신의 지점만 조회
+        user_query = select(User).where(User.id == admin_user_id)
+        user_result = await self.db.execute(user_query)
+        user = user_result.scalar_one_or_none()
+
+        # Base query for the period
+        query = select(Booking).where(
+            and_(
+                Booking.is_deleted == False,
+                Booking.scheduled_at >= datetime.combine(start_date, datetime.min.time()),
+                Booking.scheduled_at <= datetime.combine(end_date, datetime.max.time())
+            )
+        )
+
+        # 지점 관리자는 자신의 지점만
+        if user.role == "branch_manager":
+            query = query.where(Booking.branch_id == user.branch_id)
+        elif branch_id:
+            query = query.where(Booking.branch_id == branch_id)
+
+        result = await self.db.execute(query)
+        bookings = result.scalars().all()
+
+        # 통계 계산
+        total_bookings = len(bookings)
+
+        # 상태별 분류
+        status_breakdown = {}
+        for status in BookingStatus:
+            status_breakdown[status.value] = sum(1 for b in bookings if b.status == status)
+
+        # 결제 상태별 분류
+        payment_breakdown = {}
+        for payment_status in PaymentStatus:
+            payment_breakdown[payment_status.value] = sum(1 for b in bookings if b.payment_status == payment_status)
+
+        # 서비스 타입별 분류
+        service_type_breakdown = {}
+        for booking in bookings:
+            service_type = booking.service_type
+            service_type_breakdown[service_type] = service_type_breakdown.get(service_type, 0) + 1
+
+        # 매출 계산
+        total_revenue = sum(b.price for b in bookings if b.payment_status == PaymentStatus.COMPLETED)
+        average_booking_value = total_revenue / total_bookings if total_bookings > 0 else 0
+
+        # 노쇼율 및 취소율 계산
+        no_show_count = status_breakdown.get(BookingStatus.NO_SHOW.value, 0)
+        cancelled_count = status_breakdown.get(BookingStatus.CANCELLED.value, 0)
+
+        no_show_rate = (no_show_count / total_bookings * 100) if total_bookings > 0 else 0
+        cancellation_rate = (cancelled_count / total_bookings * 100) if total_bookings > 0 else 0
+
+        return {
+            "period_start": start_date,
+            "period_end": end_date,
+            "total_bookings": total_bookings,
+            "status_breakdown": status_breakdown,
+            "payment_breakdown": payment_breakdown,
+            "service_type_breakdown": service_type_breakdown,
+            "total_revenue": total_revenue,
+            "average_booking_value": average_booking_value,
+            "no_show_rate": round(no_show_rate, 2),
+            "cancellation_rate": round(cancellation_rate, 2)
+        }
