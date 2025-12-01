@@ -60,7 +60,8 @@ async def lifespan(app: FastAPI):
             # 모든 모델을 import하여 테이블이 등록되도록 함
             from app.models import (
                 User, Branch, Staff, Booking,
-                Review, Favorite, Notification, Inventory, Inquiry
+                Review, Favorite, Notification, Inventory, Inquiry,
+                Board, BoardComment, BoardLike
             )
             await conn.run_sync(Base.metadata.create_all)
             logger.info("Database tables created/verified")
@@ -178,6 +179,10 @@ app = FastAPI(
         {
             "name": "chat",
             "description": "실시간 채팅 및 LLM 챗봇"
+        },
+        {
+            "name": "boards",
+            "description": "게시판 및 커뮤니티 (공지, 갤러리, 자유게시판, 댓글)"
         }
     ]
 )
@@ -302,7 +307,7 @@ async def health_check():
 
 
 # Include API routers
-from app.api.v1 import auth, booking, branch, staff, captcha, review, favorite, notification, inventory, admin_booking, inquiry
+from app.api.v1 import auth, booking, branch, staff, captcha, review, favorite, notification, inventory, admin_booking, inquiry, board
 
 # 인증 라우터 등록
 app.include_router(
@@ -379,6 +384,13 @@ app.include_router(
     inquiry.router,
     prefix=f"{settings.API_V1_STR}/inquiries",
     tags=["inquiries"]
+)
+
+# 게시판 라우터 등록
+app.include_router(
+    board.router,
+    prefix=f"{settings.API_V1_STR}/boards",
+    tags=["boards"]
 )
 
 
